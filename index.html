@@ -1207,7 +1207,8 @@ $('purchBtn').onclick=()=>askBuy(window.curViewId);
 document.addEventListener('click',e=>{const b=e.target.closest('[data-buy]');if(b)buyModel(+b.dataset.buy)});
 uiMe();
 
-initDB().then(()=>{render();initReviews();backfill();initAdmin();if(canWrite)document.body.classList.add('owner');render()});
+initDB().then(()=>{render();initReviews();backfill();initAdmin();if
+initDB().then(async()=>{try{const r=await fetch('models/models.json');if(r.ok){const list=await r.json();const ids=new Set(models.map(x=>x.id));for(const item of list){if(!ids.has(item.id))models.push(item);}}}catch(e){console.error(e);}render();initReviews();backfill();initAdmin();if(canWrite)document.body.classList.add('owner');render()});
 </script>
 </body>
 </html>
