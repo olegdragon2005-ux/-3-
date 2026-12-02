@@ -50,6 +50,7 @@ section{padding:40px 0}
 .filebtn:hover{filter:brightness(1.1)}
 .filebtn input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:0}
 .mbtns{display:grid;gap:8px}
+body.static #rate,body.static #reviews,body.static #goRate,body.static #goReviews,body.static #regBtn,body.static #enterReg,body.static [data-d]{display:none!important}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .ready{display:inline-block;margin-top:5px;padding:3px 9px;border-radius:6px;font-size:12px;font-weight:700;color:var(--ac);background:rgba(61,214,198,.14);background:color-mix(in srgb,var(--ac) 15%,transparent)}
 .price{--pf:'Manrope','Segoe UI',system-ui,-apple-system,Roboto,Arial,sans-serif;align-self:flex-start;display:flex;flex-direction:column;gap:3px;margin:2px 0;padding:5px 12px 6px 9px;border-left:2px solid var(--ac2);border-radius:0 10px 10px 0;background:rgba(240,166,74,.12);background:linear-gradient(90deg,color-mix(in srgb,var(--ac2) 15%,transparent),color-mix(in srgb,var(--ac2) 2%,transparent));font-family:var(--pf)}
@@ -290,7 +291,7 @@ function cleanModel(m){
   const id=num(m.id);if(!Number.isFinite(id))return null;
   const ext=String(m.ext).toUpperCase();if(!EXTS.includes(ext))return null;
   const cat=m.pick?'Оценка':(CATS.includes(m.cat)?m.cat:null);if(!cat)return null;
-  const img=typeof m.img==='string'&&/^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+\/=]*$/.test(m.img)?m.img:'';
+  const img=typeof m.img==='string'&&(/^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+\/=]*$/.test(m.img)||/^models\/images\/[A-Za-z0-9._-]+\.(jpe?g|png|webp)$/.test(m.img))?m.img:'';
   const assetId=typeof m.assetId==='string'&&/^[0-9A-Za-z_-]{8,80}$/.test(m.assetId)?m.assetId:'';
   const size=num(m.size);
   return{id,pick:!!m.pick,name:str(m.name,80),ext,desc:str(m.desc,500),cat,size:Number.isFinite(size)&&size>0?size:0,img,auto:!!m.auto,assetId,price:(()=>{const q=num(m.price);return Number.isFinite(q)&&q>0&&q<1e7?Math.round(q):0})()};
@@ -335,9 +336,14 @@ async function initDB(){
     });
     return;
   }
-  try{await new Promise((res,rej)=>{const r=indexedDB.open('mesh-models',1);r.onupgradeneeded=()=>r.result.createObjectStore('m',{keyPath:'id'});r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>rej()});
-    models=(await idb('readonly',s=>s.getAll()))||[]}catch(e){db=null;models=[]}
-  canWrite=true;
+  /* режим GitHub Pages: общей базы нет, каталог читается из файла models/models.json */
+  try{
+    const r=await fetch('models/models.json',{cache:'no-cache'});
+    const j=await r.json();
+    models=(Array.isArray(j)?j:(j.models||[])).map(x=>{const c=cleanModel(x);return c?Object.assign(c,{static:true}):null}).filter(Boolean).sort((p,q)=>q.id-p.id);
+  }catch(e){models=[]}
+  canWrite=false;
+  document.body.classList.add('static');
 }
 function cloudDoc(m){const {buf,tried,...rest}=m;return rest}
 async function persist(m){
@@ -363,7 +369,7 @@ function render(){
   $('cats').innerHTML=CATS.map(c=>`<button class="cat" data-c="${c}"><span class="n">${models.filter(m=>!m.pick&&m.cat===c).length}</span><b>${c}</b><small>Смотреть категорию</small></button>`).join('');
   $('tabs').innerHTML=['Все',...CATS].map(c=>`<button class="${c===filter?'on':''}" data-c="${c}">${c}</button>`).join('');
   const list=models.filter(m=>!m.pick&&(filter==='Все'||m.cat===filter)).sort((a,b)=>b.id-a.id);
-  $('grid').innerHTML=list.length?list.map(m=>`<div class="card">${m.img?`<img class="thumb" data-v="${m.id}" src="${m.img}" alt="">`:`<div class="thumb" data-v="${m.id}">${m.ext}</div>`}<div class="meta"><span class="c">${m.cat}</span><span class="f">${m.ext}</span><span>${fmt(m.size)}</span></div><h3>${esc(m.name)}</h3><p>${esc(m.desc)||'Без описания'}</p>${priceTag(m)}<div class="row"><button class="pri" data-v="${m.id}">Смотреть</button><button data-buy="${m.id}">Предзаказ</button><button class="pri" data-purchase="${m.id}">Купить</button><button class="adm" data-price="${m.id}">Цена</button><button class="danger adm" data-d="${m.id}">Удалить</button></div></div>`).join(''):`<div class="empty">В этой категории пока нет моделей. </div>`;
+  $('grid').innerHTML=list.length?list.map(m=>`<div class="card">${m.img?`<img class="thumb" data-v="${m.id}" src="${m.img}" alt="">`:`<div class="thumb" data-v="${m.id}">${m.ext}</div>`}<div class="meta"><span class="c">${m.cat}</span>${m.static?'':`<span class="f">${m.ext}</span><span>${fmt(m.size)}</span>`}</div><h3>${esc(m.name)}</h3><p>${esc(m.desc)||'Без описания'}</p>${priceTag(m)}<div class="row"><button class="pri" data-v="${m.id}">Смотреть</button><button data-buy="${m.id}">Предзаказ</button><button class="pri" data-purchase="${m.id}">Купить</button><button class="adm" data-price="${m.id}">Цена</button><button class="danger adm" data-d="${m.id}">Удалить</button></div></div>`).join(''):`<div class="empty">В этой категории пока нет моделей. </div>`;
   rateRender();
 }
 document.addEventListener('click',e=>{
@@ -383,7 +389,7 @@ function rateCard(m){
   const avg=vs.length?(vs.reduce((a,v)=>a+v.rating,0)/vs.length).toFixed(1):'—',d=drafts[m.id]||{};
   const chips=(likes?'<span class="f">Нравится</span>':'')+(dis?'<span class="c">Не нравится</span>':'');
   return `<div class="card">${m.img?`<img class="thumb" data-v="${m.id}" src="${m.img}" alt="">`:`<div class="thumb" data-v="${m.id}">${m.ext}</div>`}
-<div class="meta"><span class="f">${m.ext}</span><span>${fmt(m.size)}</span>${chips}</div><h3>${esc(m.name)}</h3><p>${esc(m.desc)||'Без описания'}</p>
+<div class="meta">${m.static?'':`<span class="f">${m.ext}</span><span>${fmt(m.size)}</span>`}${chips}</div><h3>${esc(m.name)}</h3><p>${esc(m.desc)||'Без описания'}</p>
 <div class="score"><span>✓ ${likes}</span><span>✗ ${dis}</span><span>Средняя оценка: ${avg}</span></div>
 <div class="row"><button class="pri" data-v="${m.id}">Смотреть</button><button class="danger adm" data-d="${m.id}">Удалить</button></div>
 <div class="rform"><div class="vbtns"><button class="like ${d.verdict==='like'?'on':''}" data-vd="like" data-m="${m.id}">✓ Нравится</button><button class="dis ${d.verdict==='dislike'?'on':''}" data-vd="dislike" data-m="${m.id}">✗ Не нравится</button></div>
@@ -549,7 +555,7 @@ async function openView(id){
   window.curViewId=id;
   const m=models.find(x=>x.id===id);if(!m)return;
   $('vTitle').textContent=m.name;$('vDesc').textContent=m.desc||'Без описания';
-  const base=`${m.price?`<span class="pr">${fmtP(m.price)} TMT</span>`:''}<span class="c">${m.cat}</span><span class="f">${m.ext}</span><span>${fmt(m.size)}</span>`;
+  const base=`${m.price?`<span class="pr">${fmtP(m.price)} TMT</span>`:''}<span class="c">${m.cat}</span>${m.static?'':`<span class="f">${m.ext}</span><span>${fmt(m.size)}</span>`}`;
   $('vMeta').innerHTML=base;$('mView').classList.add('open');stopView();
   const tok=viewTok,cv=$('cv'),vi=$('vImg');
   $('vNote').textContent='Чтение геометрии…';cv.style.display='none';vi.style.display='none';
@@ -557,6 +563,7 @@ async function openView(id){
   if(tok!==viewTok)return;
   vi.src=m.img||'';vi.style.display=m.img&&(!o||!m.auto)?'block':'none';
   if(!o){
+    if(m.static){$('vNote').textContent='';return}
     $('vNote').textContent=['BLEND','STEP'].includes(m.ext)?'Формат '+m.ext+' нельзя прочитать в браузере. Экспортируйте модель в STL, OBJ, GLB, FBX или 3MF. Показана загруженная картинка.':'Показ в 3D для этого файла недоступен, но его можно скачать кнопками ниже и открыть в OrcaSlicer.';
     return;
   }
@@ -940,6 +947,13 @@ async function saveReg(){
   uiMe();toast(saved?'Вы зарегистрированы. Спасибо!':'Вы зарегистрированы на этом устройстве, но владелец сайта пока не получил ваши данные (сайт ещё не настроен владельцем или база недоступна).');
   const cb=afterReg;afterReg=null;if(cb)cb();
 }
+/* Адрес формы Formspree (https://formspree.io): заказы будут приходить владельцу на почту. Вставьте его между кавычками. */
+const FORM_URL='';
+async function sendForm(payload){
+  if(!FORM_URL)return false;
+  try{const r=await fetch(FORM_URL,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(payload)});return r.ok}catch(e){return false}
+}
+const NOFORM='Приём заказов на сайте пока не подключён. Позвоните по номеру из описания модели.';
 let preId=null;
 const buyModel=id=>askPreorder(id);
 function parsePhone(v){const d=String(v).replace(/[\s()-]/g,'');return /^\+?\d{7,15}$/.test(d)?d:null}
@@ -960,8 +974,9 @@ async function sendPreorder(){
   $('preGo').disabled=true;
   let ok=false;
   if(cdb){try{const ec=await encObj({uname:o.uname,contact:o.contact});if(ec){await cdb.doc('orders/'+o.oid).set(Object.assign({oid:o.oid,mid:o.mid,mname:o.mname,date:o.date},ec));ok=true}}catch(e){console.error(e)}}
+  if(!ok&&!cdb)ok=await sendForm({'Тип':'Предзаказ','Модель':o.mname,'Имя и фамилия':o.uname,'Телефон':o.contact,'Время':new Date(o.date).toLocaleString('ru-RU')});
   $('preGo').disabled=false;
-  if(!ok)return err('Не удалось отправить предзаказ: сайт ещё не настроен владельцем или база недоступна. Попробуйте позже.');
+  if(!ok)return err(cdb||FORM_URL?'Не удалось отправить предзаказ. Попробуйте позже.':NOFORM);
   ['preSurname','preName','prePhone'].forEach(k=>{$(k).value=''});$('preOk').checked=false;$('mPre').classList.remove('open');
   toast('Предзаказ на «'+m.name+'» отправлен. Владелец свяжется с вами.');
 }
@@ -1116,8 +1131,9 @@ async function sendBuy(){
   const o={oid:Date.now().toString(36)+Math.random().toString(36).slice(2,6),mid:m.id,mname:m.name.slice(0,80),uname:(surname+' '+name).slice(0,90),contact:em.val,ready,date:Date.now(),kind:'buy'};
   $('buyGo').disabled=true;let ok=false;
   if(cdb){try{const ec=await encObj({uname:o.uname,contact:o.contact,ready:o.ready});if(ec){await cdb.doc('orders/'+o.oid).set(Object.assign({oid:o.oid,mid:o.mid,mname:o.mname,date:o.date,kind:'buy'},ec));ok=true}}catch(e){console.error(e)}}
+  if(!ok&&!cdb)ok=await sendForm({'Тип':'Покупка','Модель':o.mname,'Имя и фамилия':o.uname,'Почта':o.contact,'Нужно к':o.ready.replace('T',' '),'Время':new Date(o.date).toLocaleString('ru-RU')});
   $('buyGo').disabled=false;
-  if(!ok)return err('Не удалось отправить заказ: сайт ещё не настроен владельцем или база недоступна. Попробуйте позже.');
+  if(!ok)return err(cdb||FORM_URL?'Не удалось отправить заказ. Попробуйте позже.':NOFORM);
   ['buySurname','buyName','buyEmail','buyDate'].forEach(k=>{$(k).value=''});$('buyOk').checked=false;$('mBuy').classList.remove('open');
   toast('Заказ на «'+m.name+'» отправлен. Нужно к: '+whenTxt(when)+'. Владелец свяжется с вами по почте.');
 }
