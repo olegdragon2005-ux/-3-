@@ -963,13 +963,15 @@ const buyModel=id=>askPreorder(id);
 function parsePhone(v){const d=String(v).replace(/[\s()-]/g,'');return /^\+?\d{7,15}$/.test(d)?d:null}
 
 // Email notifications for MESH orders (FormSubmit).
+// Email notifications for MESH orders (Web3Forms).
 const MESH_ORDER_EMAIL='olegdragon2005@gmail.com';
+const WEB3FORMS_KEY='ВСТАВЬ_СЮДА_КЛЮЧ';
 async function sendOrderNotification(o){
   const payload={
-    _subject:(o.kind==='buy'?'Новая покупка':'Новый предзаказ')+' MESH — '+o.mname,
-    _template:'table',
-    _replyto:o.kind==='buy'?o.contact:undefined,
-    website:'MESH',
+    access_key:WEB3FORMS_KEY,
+    subject:(o.kind==='buy'?'Новая покупка':'Новый предзаказ')+' MESH — '+o.mname,
+    from_name:'MESH',
+    replyto:o.kind==='buy'?o.contact:undefined,
     order_type:o.kind==='buy'?'Покупка':'Предзаказ',
     order_id:o.oid,
     model:o.mname,
@@ -979,118 +981,19 @@ async function sendOrderNotification(o){
     submitted_at:new Date(o.date).toLocaleString('ru-RU'),
     source_url:location.href
   };
-  Object.keys(payload).forEach(k=>payload[k]===undefined&&delete payload[k]);
- const res = await fetch('https://api.web3forms.com/submit', {
-  method: 'POST',
-  headers: {
-    'Content-Type': 'application/json',
-    'Accept': 'application/json'
-  },
-  body: JSON.stringify({
-    access_key: 'ТВОЙ_КЛЮЧ',
-    subject: 'Новый заказ',
-    name: имя,
-    email: почта,
-    message: текст_заказа
-  })
-});
-const data = await res.json();
-  };
-  const data=await response.json().catch(()=>null);
-  if(!response.ok||!data||!(data.success===true||data.success==='true')){
-    throw new Error(data&&data.message?data.message:'Сервис почтовых уведомлений не подтвердил отправку.');
-  }
-  return true;
-}
-function askPreorder(id){
-  const m=models.find(x=>x.id===id);if(!m)return;
-  preId=id;$('preWhy').textContent='Предзаказ: «'+m.name+'»'+(m.price?', '+fmtP(m.price)+' TMT':'')+'. Укажите ваши данные, владелец свяжется с вами.';
-  $('preErr').textContent='';$('preOk').checked=false;
-  $('mPre').classList.add('open');setTimeout(()=>{try{$('preSurname').focus()}catch(e){}},60);
-}
-async function sendPreorder(){
-  const surname=$('preSurname').value.trim(),name=$('preName').value.trim(),phone=parsePhone($('prePhone').value),err=t=>{$('preErr').textContent=t};
-  if(!NAME_RE.test(surname))return err('Введите фамилию (только буквы, от 2 символов).');
-  if(!NAME_RE.test(name))return err('Введите имя (только буквы, от 2 символов).');
-  if(!phone)return err('Введите номер телефона (от 7 цифр), например +994501234567.');
-  if(!$('preOk').checked)return err('Нужно согласие на обработку данных.');
-  const m=models.find(x=>x.id===preId);if(!m)return;
-  const o={oid:Date.now().toString(36)+Math.random().toString(36).slice(2,6),mid:m.id,mname:m.name.slice(0,80),uname:(surname+' '+name).slice(0,90),contact:phone,date:Date.now()};
-  $('preGo').disabled=true;
-  let ok=false;
-  try{await sendOrderNotification(o);ok=true}catch(e){console.error('MESH email notification:',e)}
-  $('preGo').disabled=false;
-  if(!ok)return err('Не удалось отправить предзаказ на почту владельца. Проверьте подключение и подтверждение адреса FormSubmit, затем попробуйте ещё раз.');
-  ['preSurname','preName','prePhone'].forEach(k=>{$(k).value=''});$('preOk').checked=false;$('mPre').classList.remove('open');
-  toast('Предзаказ на «'+m.name+'» отправлен. Владелец свяжется с вами.');
-}
-let dlId=null;
-function askDownload(id){
-  const m=models.find(x=>x.id===id);if(!m)return;
-  dlId=id;$('dlWhy').textContent='Введите почту, чтобы скачать «'+m.name+'».';
-  $('dlEmail').value=me&&me.kind==='email'?me.contact:'';$('dlOk').checked=!!me;$('dlErr').textContent='';
-  $('mDl').classList.add('open');setTimeout(()=>{try{$('dlEmail').focus()}catch(e){}},60);
-}
-async function confirmDl(){
-  const c=parseContact($('dlEmail').value),err=t=>{$('dlErr').textContent=t};
-  if(!c)return err('Введите правильную почту, например name@mail.com.');
-  if(!$('dlOk').checked)return err('Нужно согласие на обработку почты.');
-  const id=dlId;$('dlGo').disabled=true;
-  if(!canWrite&&(!me||me.contact!==c.val)){
-    const u={uid:Date.now().toString(36)+Math.random().toString(36).slice(2,7),name:'',surname:'',contact:c.val,kind:'email',date:Date.now()};
-    if(cdb){try{const ec=await encObj({contact:u.contact,kind:u.kind});if(ec)await cdb.doc('users/'+u.uid).set(Object.assign({uid:u.uid,date:u.date},ec))}catch(e){console.error(e)}}
-    me=u;try{localStorage.setItem(UKEY,JSON.stringify(u))}catch(e){}uiMe();
-  }
-  $('dlGo').disabled=false;$('mDl').classList.remove('open');
-  downloadModel(id,true);
-}
-async function downloadModel(id,ok){
-  const m=models.find(x=>x.id===id);if(!m)return;
-  if(!ok){askDownload(id);return}
-  const say=t=>{$('vNote').textContent=t;toast(t)};
-  say('Подготовка файла…');
   try{
-    const bf=await getBuf(m);
-    if(!bf)throw new Error('Файл модели не найден в хранилище.');
-    if(m.bufOk===false)throw new Error('Файл модели повреждён. Сообщите владельцу сайта.');
-    let dl=null;try{dl=window.claude&&claude.use?await claude.use('downloads'):null}catch(e){dl=null}
-    if(!dl)throw new Error('Скачивание недоступно в этом окне. Откройте сайт в браузере на компьютере.');
-    if(typeof JSZip==='undefined')throw new Error('Не загрузилась библиотека архивов. Обновите страницу.');
-    const ext=sniffExt(bf,m.ext).toLowerCase();
-    const base=(m.name||'model').replace(/[\\/:*?"<>|]/g,'_').trim()||'model';
-    const z=new JSZip();z.file((base.replace(/[^A-Za-z0-9._-]+/g,'_').replace(/^_+|_+$/g,'')||'model')+'.'+ext,new Uint8Array(bf));
-    const zip=await z.generateAsync({type:'blob',compression:'DEFLATE'});
-    const zname=base+'_'+ext+'.zip';
-    try{await dl.save({filename:zname,data:zip})}
-    catch(e){const c=e&&e.code;throw new Error(c==='declined'?'Скачивание отменено.':c==='host_unavailable'?'Это приложение не умеет сохранять файлы. Откройте сайт в браузере на компьютере.':c==='rate_limited'?'Подождите несколько секунд и нажмите ещё раз.':'Не удалось сохранить файл ('+(c||(e&&e.message)||'ошибка')+').')}
-    say('Скачан архив «'+zname+'». Распакуйте его: внутри файл модели (.'+ext+').');
-  }catch(e){say((e&&e.message)||'Не удалось скачать.')}
-}
-/* шифрование: данные клиентов шифруются в браузере ключом владельца, в общей базе лежит только шифртекст */
-const TXE=new TextEncoder(),TXD=new TextDecoder(),RSA={name:'RSA-OAEP',hash:'SHA-256'};
-const b64=u=>{let t='';for(let i=0;i<u.length;i+=8192)t+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(t)};
-const unb64=t=>{const x=atob(t),u=new Uint8Array(x.length);for(let i=0;i<x.length;i++)u[i]=x.charCodeAt(i);return u};
-const hasCrypto=()=>!!(window.crypto&&crypto.subtle);
-let pubKey=null,privKey=null,rawU=[],rawO=[];
-async function getPubKey(){
-  if(pubKey)return pubKey;if(!cdb||!hasCrypto())return null;
-  try{const d=await cdb.doc('config/pub').get();if(d.exists&&d.data().jwk){pubKey=await crypto.subtle.importKey('jwk',d.data().jwk,RSA,false,['encrypt']);return pubKey}}catch(e){}
-  return null;
-}
-async function encObj(obj){
-  const pk=await getPubKey();if(!pk)return null;
-  const k=await crypto.subtle.generateKey({name:'AES-GCM',length:256},true,['encrypt']),iv=crypto.getRandomValues(new Uint8Array(12));
-  const c=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},k,TXE.encode(JSON.stringify(obj))));
-  const wk=new Uint8Array(await crypto.subtle.encrypt({name:'RSA-OAEP'},pk,await crypto.subtle.exportKey('raw',k)));
-  return{k:b64(wk),iv:b64(iv),c:b64(c)};
-}
-async function decObj(r){
-  if(!privKey||!r||!r.k||!r.iv||!r.c)return null;
-  try{
-    const raw=await crypto.subtle.decrypt({name:'RSA-OAEP'},privKey,unb64(r.k));
-    const k=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
-    return JSON.parse(TXD.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(r.iv)},k,unb64(r.c))));
-  }catch(e){return null}
+    const res=await fetch('https://api.web3forms.com/submit',{
+      method:'POST',
+      headers:{'Content-Type':'application/json','Accept':'application/json'},
+      body:JSON.stringify(payload)
+    });
+    const data=await res.json();
+    if(!data.success) throw new Error(data.message||'send failed');
+    return true;
+  }catch(err){
+    console.error('MESH email notification:',err);
+    return false;
+  }
 }
 async function ensureOwnerKey(){
   if(!canWrite||!cdb||!hasCrypto())return;
