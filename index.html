@@ -269,7 +269,7 @@ let models=[],filter='Все',pending=null,votes=[],drafts={},rateNote={},rateFi
 const $=id=>document.getElementById(id);
 
 /* SEC-START */
-const EXTS=['STL','OBJ','FBX','GLB','GLTF','3MF','BLEND','STEP'];
+const EXTS=['STL','OBJ','FBX','GLB','GLTF','3MF','BLEND','STEP','WEBP'];
 const str=(x,n)=>typeof x==='string'?x.slice(0,n):'';
 const num=x=>(typeof x==='number'||(typeof x==='string'&&x.trim()!==''))&&Number.isFinite(+x)?+x:NaN;
 function cleanVote(v){
