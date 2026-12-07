@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <form action="https://formsubmit.co/olegdragon2005@gmail.com" method="POST">
+    <input type="hidden" name="_captcha" value="false">
+    <input type="text" name="name" value="Тест">
+    <button type="submit">Отправить тест</button>
+  </form>
+</body>
+</html>
