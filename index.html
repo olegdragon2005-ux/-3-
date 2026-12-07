@@ -995,7 +995,7 @@ async function sendOrderNotification(o){
   })
 });
 const data = await res.json();
-  });
+  };
   const data=await response.json().catch(()=>null);
   if(!response.ok||!data||!(data.success===true||data.success==='true')){
     throw new Error(data&&data.message?data.message:'Сервис почтовых уведомлений не подтвердил отправку.');
