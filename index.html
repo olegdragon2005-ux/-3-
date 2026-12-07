@@ -159,11 +159,11 @@ canvas{width:100%;height:380px;display:block;border-radius:10px;background:var(-
 
 <div class="modal" id="mAdd"><div class="box">
   <h3>Новая модель</h3>
-  <label>Файл модели</label><input type="file" id="file" accept=".stl,.obj,.fbx,.glb,.gltf,.3mf,.blend,.step,.stp">
+  <label>Файл модели</label><input type="file" id="file">
   <label>Картинка модели (необязательно; для STL и OBJ создаётся автоматически)</label><input type="file" id="img" accept="image/*">
   <label>Название</label><input id="name" maxlength="80" placeholder="Например: Брелок «Сова»">
   <label>Расширение файла</label>
-  <select id="ext"><option>STL</option><option>OBJ</option><option>FBX</option><option>GLB</option><option>GLTF</option><option>3MF</option><option>BLEND</option><option>STEP</option></select>
+  <select id="ext"><option>STL</option><option>OBJ</option><option>FBX</option><option>GLB</option><option>GLTF</option><option>3MF</option><option>BLEND</option><option>STEP</option><option>WEBP</option></select>
   <label>Описание</label><textarea id="desc" maxlength="500" placeholder="Размеры, материал, заметки по печати..."></textarea>
   <label>Цена, TMT (необязательно)</label><input id="price" type="number" min="0" step="1" inputmode="numeric" placeholder="Например: 250">
   <div class="err" id="err"></div>
@@ -179,6 +179,7 @@ canvas{width:100%;height:380px;display:block;border-radius:10px;background:var(-
   <div class="err" id="convertErr"></div>
   <div class="acts"><button id="cancelConvert">Отмена</button><button id="prevConvert">Предварительный просмотр в 3D</button><button class="pri" id="runConvert">Скачать STL</button></div>
 </div></div>
+
 <div class="modal" id="mCat"><div class="box">
   <h3>В какую категорию сохранить?</h3>
   <div class="pick" id="pick"></div>
@@ -298,6 +299,7 @@ function cleanModel(m){
 }
 let lastPost=0;const tooFast=()=>{const n=Date.now();if(n-lastPost<8000)return true;lastPost=n;return false};
 /* SEC-END */
+
 /* ---------- storage: shared cloud db (synced across devices), fallback IndexedDB ---------- */
 let db=null,cdb=null,cassets=null,cloud=false,canWrite=false;
 function idb(mode,fn){return new Promise((res,rej)=>{try{const t=db.transaction('m',mode),r=fn(t.objectStore('m'));t.oncomplete=()=>res(r&&r.result);t.onerror=()=>rej(t.error)}catch(e){rej(e)}})}
@@ -443,7 +445,6 @@ $('saveBtn').onclick=()=>{
   const f=$('file').files[0],name=$('name').value.trim();
   if(!f){$('err').textContent='Выберите файл модели.';return}
   if(!name){$('err').textContent='Введите название.';return}
-  if(!EXTS.includes(f.name.split('.').pop().toUpperCase().replace('STP','STEP'))){$('err').textContent='Недопустимый тип файла.';return}
   if(f.size>(cloud?14:50)*1048576){$('err').textContent='Файл больше '+(cloud?14:50)+' МБ.';return}
   pending={file:f,img:$('img').files[0]||null,name,ext:$('ext').value,desc:$('desc').value.trim(),price:Math.max(0,Math.round(+$('price').value)||0)};
   if(addMode==='pick'){$('mAdd').classList.remove('open');finalSave('Оценка',true);return}
@@ -621,7 +622,6 @@ $('saveReview').onclick=async()=>{
   if(!name||!text){$('reviewNotice').textContent='Заполните имя и текст отзыва.';return}
   if(tooFast()){$('reviewNotice').textContent='Подождите несколько секунд перед следующим отзывом.';return}
   const r={name,text,rating,date:Date.now(),rid:Date.now().toString(36)+Math.random().toString(36).slice(2,7)};
-  /* сразу очищаем форму, чтобы можно было писать следующий отзыв */
   $('reviewName').value='';$('reviewText').value='';$('reviewRating').value='5';
   reviews=reviews.concat([Object.assign({pend:true},r)]);renderReviews();
   btn.disabled=true;
@@ -640,7 +640,6 @@ $('goReviews').onclick=()=>$('reviews').scrollIntoView({behavior:'smooth'});
 renderReviews();
 
 /* ---------- model to STL conversion ---------- */
-let convertSourceId=null;
 $('cancelConvert').onclick=()=>{$('mConvert').classList.remove('open');stopPrev()};
 $('convertModel').onchange=stopPrev;
 let pRd=null,pRaf=0,pTok=0;
@@ -689,56 +688,6 @@ $('runConvert').onclick=async()=>{
 };
 
 let toastT=0;function toast(t){const el=$('toast');el.textContent=t;el.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>{el.style.display='none'},14000)}
-async function downloadSTL(m,say,mode){
-  say('Чтение модели…');
-  const bf=await getBuf(m);
-  if(!bf)throw new Error('Файл модели не найден в хранилище.');
-  if(m.bufOk===false)throw new Error('Файл модели в хранилище повреждён (размер не совпадает). Удалите эту модель и загрузите её заново.');
-  const ext=sniffExt(bf,m.ext);
-  const base=(m.name||'model').replace(/[\\/:*?"<>|]/g,'_').trim()||'model';
-  const toU8=d=>d instanceof Uint8Array?d:d instanceof ArrayBuffer?new Uint8Array(d):(d&&ArrayBuffer.isView(d))?new Uint8Array(d.buffer,d.byteOffset,d.byteLength):null;
-  const stlTris=u=>{if(!u||u.byteLength<134)return 0;const n=new DataView(u.buffer,u.byteOffset,u.byteLength).getUint32(80,true);return(n>0&&84+n*50<=u.byteLength)?n:0};
-  let data=null,fileExt='stl',tris=0,converted=false;
-  if(ext==='STL'){
-    let n=0;try{n=Math.round(parseSTL(bf).length/9)}catch(e){}
-    if(n>0){data=new Uint8Array(bf);tris=n;converted=true}
-  }
-  if(!data&&ext!=='STEP'){
-    let obj=null;try{obj=await loadObject(ext,bf,false)}catch(e){obj=null}
-    if(obj){
-      let out=null;try{out=toU8(new THREE.STLExporter().parse(obj,{binary:true}))}catch(e){out=null}
-      const n=stlTris(out);
-      if(n>0){data=out;tris=n;converted=true}
-    }
-  }
-  if(!data){data=new Uint8Array(bf);fileExt=ext.toLowerCase()}
-  let dl=null;try{dl=window.claude&&claude.use?await claude.use('downloads'):null}catch(e){dl=null}
-  if(!dl)throw new Error('Скачивание файлов недоступно в этом окне. Откройте сайт в браузере на компьютере.');
-  if(typeof JSZip==='undefined')throw new Error('Не загрузилась библиотека архивов. Проверьте интернет и обновите страницу.');
-  say('Упаковка файла…');
-  const z=new JSZip();z.file((base.replace(/[^A-Za-z0-9._-]+/g,'_').replace(/^_+|_+$/g,'')||'model')+'.'+fileExt,data);
-  const zip=await z.generateAsync({type:'blob',compression:'DEFLATE'});
-  const zname=base+'_'+fileExt+'.zip';
-  try{await dl.save({filename:zname,data:zip})}
-  catch(e){
-    const c=e&&e.code;
-    throw new Error(c==='declined'?'Скачивание отменено.':c==='host_unavailable'?'Это приложение не умеет сохранять файлы. Откройте сайт в браузере на компьютере.':c==='rate_limited'?'Подождите несколько секунд и нажмите ещё раз.':'Не удалось сохранить файл ('+(c||(e&&e.message)||'ошибка')+').');
-  }
-  return{zname,fileExt,tris,converted:converted||ext==='STL'};
-}
-async function viewAction(kind){
-  const say=t=>{$('vNote').textContent=t;toast(t)};
-  const m=models.find(x=>x.id===window.curViewId);
-  if(!m){say('Сначала откройте модель кнопкой «Смотреть».');return}
-  say('Начинаю…');
-  try{
-    const r=await downloadSTL(m,say,kind);
-    const info=r.tris?' (треугольников: '+r.tris.toLocaleString('ru')+')':'';
-    if(kind==='orca')say('Скачан архив «'+r.zname+'»'+info+'. Распакуйте его и откройте файл .'+r.fileExt+' в OrcaSlicer: двойной клик или File → Import → Import 3D model (Ctrl+I).');
-    else if(r.fileExt==='stl')say('Скачан архив «'+r.zname+'» с STL-файлом'+info+'. Распакуйте его и откройте .stl в OrcaSlicer (File → Import → Import 3D model, Ctrl+I).');
-    else say('Этот формат нельзя превратить в STL прямо в браузере, поэтому скачан исходный файл в архиве «'+r.zname+'». Откройте его в OrcaSlicer и сохраните как STL: File → Export → Export plate as STL.');
-  }catch(e){say((e&&e.message)||'Ошибка.')}
-}
 
 /* ---------- заставка и мелодии (все мелодии авторские, звук синтезируется в браузере) ---------- */
 const MELODIES=[
@@ -761,7 +710,6 @@ function getPref(){try{return localStorage.getItem(MKEY)}catch(e){return null}}
 function setPref(v){try{if(v===null)localStorage.removeItem(MKEY);else localStorage.setItem(MKEY,v);return true}catch(e){return false}}
 let userAu=null;
 function stopMusic(){if(userAu){try{userAu.pause();URL.revokeObjectURL(userAu.src)}catch(e){}userAu=null}if(actx){try{actx.close()}catch(e){}actx=null}clearTimeout(melTimer);clearInterval(schedT)}
-// На телефонах музыка могла продолжать играть после ухода со страницы/переключения приложения.
 function stopMusicOnExit(){
   stopMusic();
   try{uiMel()}catch(e){}
@@ -857,7 +805,6 @@ function playUser(id){
       if(!rec){rec=await uGet(id);if(rec&&!userMels.some(x=>x.id===id)){userMels.push(rec);uiMel()}}
       if(!rec){if(getPref()===id)setPref(null);throw 0}
       if(rec.size>8*1048576){
-        /* большие файлы проигрываем потоком, без полной распаковки в память */
         const au=new Audio();au.preload='auto';au.src=URL.createObjectURL(rec.blob);userAu=au;
         A.createMediaElementSource(au).connect(vg);
         au.onended=()=>{if(actx===A){stopMusic();uiMel()}};
@@ -914,9 +861,14 @@ $('mSave').onclick=()=>{if(!curMel){$('mNote').textContent='Сначала вы�
 $('mDel').onclick=()=>{stopMusic();curMel=null;setPref('none');uiMel()};
 $('mVol').oninput=()=>{const v=+$('mVol').value/100;$('mVolN').textContent=Math.round(v*100)+'%';if(volNode)volNode.gain.value=v*1.2;try{localStorage.setItem('mesh-vol',String(Math.round(v*100)))}catch(e){}};
 
-/* ---------- регистрация, покупка, скачивание ---------- */
+/* ---------- регистрация, покупка, предзаказ ---------- */
 const UKEY='mesh-user';
-let me=null,afterReg=null,admUsers=[],admOrders=[];
+let me=null,afterReg=null,admUsers=[],admOrders=[],rawU=[],rawO=[],privKey=null;
+const RSA={name:'RSA-OAEP',hash:'SHA-256'};
+const hasCrypto=()=>!!(window.crypto&&crypto.subtle);
+async function encObj(obj){if(!cdb||!hasCrypto())return null;const ex=await cdb.doc('config/pub').get().catch(()=>null);const jwk=ex&&ex.exists&&ex.data().jwk;if(!jwk)return null;const pk=await crypto.subtle.importKey('jwk',jwk,RSA,false,['encrypt']);const raw=new TextEncoder().encode(JSON.stringify(obj));const ct=await crypto.subtle.encrypt(RSA,pk,raw);const u=new Uint8Array(ct);let s='';for(let i=0;i<u.length;i++)s+=String.fromCharCode(u[i]);return{enc:btoa(s)}}
+async function decObj(rec){if(!rec||!rec.enc||!privKey||!hasCrypto())return null;try{const bin=atob(rec.enc),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);const pt=await crypto.subtle.decrypt(RSA,privKey,u);return JSON.parse(new TextDecoder().decode(pt))}catch(e){return null}}
+
 function cleanUser(u){
   if(!u||typeof u!=='object')return null;
   const name=str(u.name,40).trim(),surname=str(u.surname,40).trim(),contact=str(u.contact,60).trim(),d=num(u.date);
@@ -934,7 +886,6 @@ try{me=cleanUser(JSON.parse(localStorage.getItem(UKEY)||'null'))}catch(e){me=nul
 function uiMe(){
   $('regBtn').textContent=me?'👤 Профиль':'Зарегистрироваться';
   $('enter').textContent=me?'Войти ♪':'Продолжить без регистрации ♪';
-  // Кнопка регистрации/профиля всегда остаётся видимой на стартовом экране.
   $('enterReg').style.display='';
   $('enterReg').textContent=me?'Мой профиль':'Зарегистрироваться';
 }
@@ -944,6 +895,7 @@ function parseContact(v){
   if(/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v))return{kind:'email',val:v.toLowerCase()};
   return null;
 }
+function parsePhone(v){const d=String(v).replace(/[\s()-]/g,'');return /^\+?\d{7,15}$/.test(d)?d:null}
 function openReg(why,cb){afterReg=cb||null;$('regWhy').textContent=why||'Укажите вашу почту.';$('regErr').textContent='';$('mReg').classList.add('open');setTimeout(()=>{try{$('regContact').focus()}catch(e){}},60)}
 async function saveReg(){
   const c=parseContact($('regContact').value),err=t=>{$('regErr').textContent=t};
@@ -958,43 +910,37 @@ async function saveReg(){
   uiMe();toast(saved?'Вы зарегистрированы. Спасибо!':'Вы зарегистрированы на этом устройстве, но владелец сайта пока не получил ваши данные (сайт ещё не настроен владельцем или база недоступна).');
   const cb=afterReg;afterReg=null;if(cb)cb();
 }
-let preId=null;
-const buyModel=id=>askPreorder(id);
-function parsePhone(v){const d=String(v).replace(/[\s()-]/g,'');return /^\+?\d{7,15}$/.test(d)?d:null}
 
-// Email notifications for MESH orders (FormSubmit).
-// Email notifications for MESH orders (Web3Forms).
-const MESH_ORDER_EMAIL='olegdragon2005@gmail.com';
-const WEB3FORMS_KEY='d29d4b94-5b4d-4688-bd93-3be7b384f829';
-async function sendOrderNotification(o){
-  const payload={
-    access_key:WEB3FORMS_KEY,
-    subject:(o.kind==='buy'?'Новая покупка':'Новый предзаказ')+' MESH — '+o.mname,
-    from_name:'MESH',
-    replyto:o.kind==='buy'?o.contact:undefined,
-    order_type:o.kind==='buy'?'Покупка':'Предзаказ',
-    order_id:o.oid,
-    model:o.mname,
-    customer:o.uname,
-    customer_contact:o.contact,
-    requested_ready_time:o.ready||'Не указан',
-    submitted_at:new Date(o.date).toLocaleString('ru-RU'),
-    source_url:location.href
-  };
-  try{
-    const res=await fetch('https://api.web3forms.com/submit',{
-      method:'POST',
-      headers:{'Content-Type':'application/json','Accept':'application/json'},
-      body:JSON.stringify(payload)
-    });
-    const data=await res.json();
-    if(!data.success) throw new Error(data.message||'send failed');
-    return true;
-  }catch(err){
-    console.error('MESH email notification:',err);
-    return false;
-  }
+let preId=null;
+function askPreorder(id){
+  const m=models.find(x=>x.id===id);if(!m)return;
+  preId=id;$('preWhy').textContent='Предзаказ: «'+m.name+'»'+(m.price?', '+fmtP(m.price)+' TMT':'')+'. Укажите данные для связи.';
+  ['preSurname','preName','prePhone'].forEach(k=>{$(k).value=''});$('preOk').checked=false;$('preErr').textContent='';
+  $('mPre').classList.add('open');setTimeout(()=>{try{$('preSurname').focus()}catch(e){}},60);
 }
+async function sendPreorder(){
+  const surname=$('preSurname').value.trim(),name=$('preName').value.trim(),phone=parsePhone($('prePhone').value),err=t=>{$('preErr').textContent=t};
+  if(!NAME_RE.test(surname))return err('Введите фамилию (только буквы, от 2 символов).');
+  if(!NAME_RE.test(name))return err('Введите имя (только буквы, от 2 символов).');
+  if(!phone)return err('Введите корректный номер телефона.');
+  if(!$('preOk').checked)return err('Нужно согласие на обработку данных.');
+  const m=models.find(x=>x.id===preId);if(!m)return;
+  const o={oid:Date.now().toString(36)+Math.random().toString(36).slice(2,6),mid:m.id,mname:m.name.slice(0,80),uname:(surname+' '+name).slice(0,90),contact:phone,ready:'',date:Date.now(),kind:'pre'};
+  $('preGo').disabled=true;
+  if(cdb){try{const eo=await encObj({uname:o.uname,contact:o.contact,ready:o.ready});if(eo)await cdb.doc('orders/'+o.oid).set(Object.assign({oid:o.oid,mname:o.mname,date:o.date,kind:o.kind},eo))}catch(e){console.error(e)}}
+  $('preGo').disabled=false;
+  ['preSurname','preName','prePhone'].forEach(k=>{$(k).value=''});$('preOk').checked=false;$('mPre').classList.remove('open');
+  toast('Предзаказ на «'+m.name+'» оформлен.');
+}
+const buyModel=id=>askPreorder(id);
+
+/* Кнопка «Купить»: просто выдаёт ошибку */
+function askBuy(id){
+  const m=models.find(x=>x.id===id);
+  const title=m?' «'+m.name+'»':'';
+  toast('Ошибка: покупка'+title+' сейчас недоступна.');
+}
+
 async function ensureOwnerKey(){
   if(!canWrite||!cdb||!hasCrypto())return;
   let jwk=null;try{jwk=JSON.parse(localStorage.getItem('mesh-priv')||'null')}catch(e){}
@@ -1058,41 +1004,11 @@ $('preCancel').onclick=()=>$('mPre').classList.remove('open');
 $('admClose').onclick=()=>$('mAdmin').classList.remove('open');
 $('mAdmin').addEventListener('pointerdown',e=>{if(e.target===$('mAdmin'))$('mAdmin').classList.remove('open')});
 $('preGo').onclick=sendPreorder;
-let buyId=null;
-const buyWhen=()=>{const d=$('buyDate').value,t=$('buyTime').value;if(!d||!t)return null;const x=new Date(d+'T'+t);return isNaN(x)?null:x};
-const whenTxt=x=>x.toLocaleString('ru-RU',{weekday:'long',day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'});
-function askBuy(id){
-  const m=models.find(x=>x.id===id);if(!m)return;
-  buyId=id;$('buyWhy').textContent='Покупка: «'+m.name+'»'+(m.price?', '+fmtP(m.price)+' TMT':'')+'. Укажите данные и к какому сроку нужна готовая модель.';
-  const n=new Date(),z=v=>String(v).padStart(2,'0');
-  $('buyDate').min=n.getFullYear()+'-'+z(n.getMonth()+1)+'-'+z(n.getDate());
-  ['buySurname','buyName','buyEmail','buyDate'].forEach(k=>{$(k).value=''});$('buyTime').value='12:00';$('buyOk').checked=false;$('buyErr').textContent='';$('buyDay').textContent='';
-  $('mBuy').classList.add('open');setTimeout(()=>{try{$('buySurname').focus()}catch(e){}},60);
-}
-function buyHint(){const x=buyWhen();$('buyDay').textContent=x?'Выбрано: '+whenTxt(x):''}
-async function sendBuy(){
-  const surname=$('buySurname').value.trim(),name=$('buyName').value.trim(),em=parseContact($('buyEmail').value),when=buyWhen(),err=t=>{$('buyErr').textContent=t};
-  if(!NAME_RE.test(surname))return err('Введите фамилию (только буквы, от 2 символов).');
-  if(!NAME_RE.test(name))return err('Введите имя (только буквы, от 2 символов).');
-  if(!em)return err('Введите правильную почту, например name@mail.com.');
-  if(!when)return err('Выберите дату и время, к которым нужна готовая модель.');
-  if(when.getTime()<Date.now())return err('Выберите дату и время в будущем.');
-  if(when.getTime()-Date.now()>366*864e5)return err('Выберите срок не позже чем через год.');
-  if(!$('buyOk').checked)return err('Нужно согласие на обработку данных.');
-  const m=models.find(x=>x.id===buyId);if(!m)return;
-  const ready=$('buyDate').value+'T'+$('buyTime').value;
-  const o={oid:Date.now().toString(36)+Math.random().toString(36).slice(2,6),mid:m.id,mname:m.name.slice(0,80),uname:(surname+' '+name).slice(0,90),contact:em.val,ready,date:Date.now(),kind:'buy'};
-  $('buyGo').disabled=true;let ok=false;
-  try{await sendOrderNotification(o);ok=true}catch(e){console.error('MESH email notification:',e)}
-  $('buyGo').disabled=false;
-  if(!ok)return err('Не удалось отправить заказ на почту владельца. Проверьте подключение и подтверждение адреса FormSubmit, затем попробуйте ещё раз.');
-  ['buySurname','buyName','buyEmail','buyDate'].forEach(k=>{$(k).value=''});$('buyOk').checked=false;$('mBuy').classList.remove('open');
-  toast('Заказ на «'+m.name+'» отправлен. Нужно к: '+whenTxt(when)+'. Владелец свяжется с вами по почте.');
-}
+
 $('buyCancel').onclick=()=>$('mBuy').classList.remove('open');
-$('buyGo').onclick=sendBuy;
-$('buyDate').addEventListener('input',buyHint);$('buyTime').addEventListener('input',buyHint);
+$('buyGo').onclick=()=>askBuy(window.curViewId);
 document.addEventListener('click',e=>{const b=e.target.closest('[data-purchase]');if(b)askBuy(+b.dataset.purchase)});
+
 let prId=null;
 function askPrice(id){
   const m=models.find(x=>x.id===id);if(!m||!canWrite)return;
@@ -1112,16 +1028,15 @@ $('prCancel').onclick=()=>$('mPrice').classList.remove('open');
 $('prSave').onclick=savePrice;
 $('prVal').addEventListener('keydown',e=>{if(e.key==='Enter')savePrice()});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-price]');if(b)askPrice(+b.dataset.price)});
+
 $('dlCancel').onclick=()=>$('mDl').classList.remove('open');
-$('dlGo').onclick=confirmDl;
-$('dlEmail').addEventListener('keydown',e=>{if(e.key==='Enter')confirmDl()});
-document.addEventListener('click',e=>{const b=e.target.closest('[data-dl]');if(b)askDownload(+b.dataset.dl)});
+$('dlGo').onclick=()=>$('mDl').classList.remove('open');
 $('buyBtn').onclick=()=>buyModel(window.curViewId);
 $('purchBtn').onclick=()=>askBuy(window.curViewId);
 document.addEventListener('click',e=>{const b=e.target.closest('[data-buy]');if(b)buyModel(+b.dataset.buy)});
+
 uiMe();
 initDB().then(async()=>{try{const r=await fetch('models/models.json');if(r.ok){const list=await r.json();const ids=new Set(models.map(x=>x.id));for(const item of list){if(!ids.has(item.id))models.push(item);}}}catch(e){console.error(e);}render();initReviews();backfill();initAdmin();if(canWrite)document.body.classList.add('owner');render()});
 </script>
 </body>
 </html>
-
